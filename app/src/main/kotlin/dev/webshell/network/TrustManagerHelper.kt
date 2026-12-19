@@ -19,7 +19,7 @@ object TrustManagerHelper {
         }
         val systemTrust = defaultTmf.trustManagers.filterIsInstance<X509TrustManager>().first()
 
-        if (additionalCaPem == null || additionalCaPem.isEmpty()) {
+        if (additionalCaPem == null || additionalCaPem.isEmpty() || additionalCaPem.decodeToString().isBlank()) {
             return systemTrust
         }
 

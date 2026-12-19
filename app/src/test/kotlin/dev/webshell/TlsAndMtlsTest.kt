@@ -237,6 +237,82 @@ class TlsAndMtlsTest {
         assertFalse(refused.overallSuccess)
         assertTrue(refused.steps.any { it.status == ProbeStatus.FAIL })
     }
+
+    @Test
+    fun `TrustManagerHelper returns system trust when pem has no certs and ConnectionProbe handles invalid pem`() = runTest {
+        val whitespaceTm = TrustManagerHelper.buildTrustManager("   \n\n".encodeToByteArray())
+        assertTrue(whitespaceTm.acceptedIssuers.isNotEmpty())
+
+        val probe = ConnectionProbe()
+        val badCaReport = probe.runProbe("https://localhost/", emptyList(), null, "not-a-valid-pem".encodeToByteArray())
+        assertFalse(badCaReport.overallSuccess)
+        assertEquals("TLS Trust Setup", badCaReport.steps.single().label)
+        assertEquals(ProbeStatus.FAIL, badCaReport.steps.single().status)
+    }
+
+    @Test
+    fun `ConnectionProbe reports DNS failure timeout and generic SSL failure deterministically`() = runTest {
+        val unknownDns = object : okhttp3.Dns {
+            override fun lookup(hostname: String) = throw java.net.UnknownHostException("no such host")
+        }
+        val unknownReport = ConnectionProbe(dns = unknownDns).runProbe("https://missing.invalid/", emptyList(), null, null)
+        assertFalse(unknownReport.overallSuccess)
+        assertTrue(unknownReport.steps.single().detail.contains("Host not found"))
+
+        val timeoutDns = object : okhttp3.Dns {
+            override fun lookup(hostname: String) = throw java.net.SocketTimeoutException("timed out")
+        }
+        val timeoutReport = ConnectionProbe(dns = timeoutDns).runProbe("https://slow.invalid/", emptyList(), null, null)
+        assertFalse(timeoutReport.overallSuccess)
+        assertTrue(timeoutReport.steps.single().detail.contains("Timed out"))
+
+        val sslDns = object : okhttp3.Dns {
+            override fun lookup(hostname: String) = throw javax.net.ssl.SSLException("bad record mac")
+        }
+        val sslReport = ConnectionProbe(dns = sslDns).runProbe("https://bad-tls.invalid/", emptyList(), null, null)
+        assertFalse(sslReport.overallSuccess)
+        assertEquals("TLS / mTLS Handshake", sslReport.steps.single().label)
+
+        val genericDns = object : okhttp3.Dns {
+            override fun lookup(hostname: String) = throw IllegalStateException("unexpected error")
+        }
+        val genericReport = ConnectionProbe(dns = genericDns).runProbe("https://err.invalid/", emptyList(), null, null)
+        assertFalse(genericReport.overallSuccess)
+        assertEquals("Connection", genericReport.steps.single().label)
+    }
+
+    @Test
+    fun `ConnectionProbe handles HTTP 302 redirect and 404 non-success cleanly`() = runTest {
+        server.start()
+        val probe = ConnectionProbe()
+
+        server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", "/final"))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("arrived"))
+        val redirected = probe.runProbe(server.url("/start").toString(), emptyList(), null, null)
+        assertTrue(redirected.overallSuccess)
+        assertEquals(200, redirected.httpCode)
+
+        server.enqueue(MockResponse().setResponseCode(404))
+        val notFound = probe.runProbe(server.url("/missing").toString(), emptyList(), null, null)
+        assertFalse(notFound.overallSuccess)
+        assertEquals(404, notFound.httpCode)
+        assertTrue(notFound.steps.any { it.label == "mTLS Identity" && it.status == ProbeStatus.SKIPPED })
+    }
+
+    @Test
+    fun `Pkcs12Vault handles missing vault blob and extracts DN metadata`() = runTest {
+        val ouCert = HeldCertificate.Builder()
+            .organizationalUnit("NoCNUnit")
+            .build()
+        val p12Bytes = buildPkcs12Bytes(ouCert, arrayOf(ouCert.certificate), "pw")
+        val p12Vault = Pkcs12Vault(InMemoryVaultStore())
+        val imported = p12Vault.importArchive("nocn.p12", p12Bytes, "pw").getOrThrow()
+        assertEquals("nocn.p12", imported.displayName)
+        assertNotNull(imported.expiresAtEpochMs)
+        assertNotNull(imported.keyAlgorithm)
+
+        assertNull(p12Vault.unlockIdentity(MtlsSource.Pkcs12("missing-id", "ghost.p12")))
+    }
 }
 
 internal class InMemoryVaultStore(

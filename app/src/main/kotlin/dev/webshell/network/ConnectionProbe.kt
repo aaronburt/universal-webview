@@ -44,7 +44,8 @@ data class ProbeReport(
  * Never proxies WebView traffic (preserving POST bodies, cookies, redirects, and WebSockets).
  */
 class ConnectionProbe(
-    private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+    private val dns: okhttp3.Dns = okhttp3.Dns.SYSTEM
 ) {
 
     suspend fun runProbe(
@@ -73,6 +74,7 @@ class ConnectionProbe(
         }
 
         val client = OkHttpClient.Builder()
+            .dns(dns)
             .sslSocketFactory(sslContext.socketFactory, trustManager)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
