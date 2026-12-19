@@ -17,10 +17,10 @@ import java.security.Principal
  */
 class MtlsManager(
     private val context: Context,
-    private val pkcs12Vault: Pkcs12Vault
-) {
+    private val pkcs12Vault: ClientCertStore
+) : IdentityResolver {
 
-    suspend fun resolveIdentity(source: MtlsSource): UnlockedClientIdentity? =
+    override suspend fun resolveIdentity(source: MtlsSource): UnlockedClientIdentity? =
         withContext(Dispatchers.IO) {
             when (source) {
                 MtlsSource.None -> null

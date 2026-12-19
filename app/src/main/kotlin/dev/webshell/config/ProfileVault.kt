@@ -24,7 +24,7 @@ private val Context.vaultDataStore by preferencesDataStore(name = "webshell_encr
  * Encrypted persistence layer built on Jetpack DataStore + Google Tink AEAD
  * backed by an Android Keystore master key (replacing deprecated EncryptedSharedPreferences).
  */
-class ProfileVault(private val context: Context) {
+class ProfileVault(private val context: Context) : VaultStore {
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -42,7 +42,7 @@ class ProfileVault(private val context: Context) {
             .getPrimitive(Aead::class.java)
     }
 
-    val stateFlow: Flow<VaultState> = context.vaultDataStore.data.map { prefs ->
+    override val stateFlow: Flow<VaultState> = context.vaultDataStore.data.map { prefs ->
         val encoded = prefs[KEY_VAULT_STATE] ?: return@map VaultState()
         runCatching {
             val plaintext = decryptBytes(Base64.decode(encoded, Base64.NO_WRAP), ASSOCIATED_DATA_STATE)
@@ -50,9 +50,9 @@ class ProfileVault(private val context: Context) {
         }.getOrDefault(VaultState())
     }
 
-    suspend fun currentState(): VaultState = stateFlow.first()
+    override suspend fun currentState(): VaultState = stateFlow.first()
 
-    suspend fun saveState(state: VaultState) = withContext(Dispatchers.IO) {
+    override suspend fun saveState(state: VaultState): Unit = withContext(Dispatchers.IO) {
         val raw = json.encodeToString(VaultState.serializer(), state).encodeToByteArray()
         val ciphertext = encryptBytes(raw, ASSOCIATED_DATA_STATE)
         val encoded = Base64.encodeToString(ciphertext, Base64.NO_WRAP)
@@ -61,7 +61,7 @@ class ProfileVault(private val context: Context) {
         }
     }
 
-    suspend fun upsertInstance(profile: InstanceProfile, setActive: Boolean = true): VaultState =
+    override suspend fun upsertInstance(profile: InstanceProfile, setActive: Boolean): VaultState =
         withContext(Dispatchers.IO) {
             val cur = currentState()
             val updated = cur.instances.toMutableList()
@@ -75,7 +75,7 @@ class ProfileVault(private val context: Context) {
             next
         }
 
-    suspend fun removeInstance(id: String): VaultState = withContext(Dispatchers.IO) {
+    override suspend fun removeInstance(id: String): VaultState = withContext(Dispatchers.IO) {
         val cur = currentState()
         val removed = cur.instances.firstOrNull { it.id == id }
         val remaining = cur.instances.filterNot { it.id == id }
@@ -93,19 +93,19 @@ class ProfileVault(private val context: Context) {
         next
     }
 
-    suspend fun setActiveInstance(id: String) = withContext(Dispatchers.IO) {
+    override suspend fun setActiveInstance(id: String) = withContext(Dispatchers.IO) {
         val cur = currentState()
         if (cur.instances.any { it.id == id }) {
             saveState(cur.copy(activeInstanceId = id))
         }
     }
 
-    suspend fun setBiometricLockEnabled(enabled: Boolean) = withContext(Dispatchers.IO) {
+    override suspend fun setBiometricLockEnabled(enabled: Boolean): Unit = withContext(Dispatchers.IO) {
         val cur = currentState()
         saveState(cur.copy(biometricLockEnabled = enabled))
     }
 
-    suspend fun putSecretBlob(payload: ByteArray, existingId: String? = null): String =
+    override suspend fun putSecretBlob(payload: ByteArray, existingId: String?): String =
         withContext(Dispatchers.IO) {
             val id = existingId ?: UUID.randomUUID().toString()
             val encrypted = encryptBytes(payload, id.encodeToByteArray())
@@ -116,7 +116,7 @@ class ProfileVault(private val context: Context) {
             id
         }
 
-    suspend fun getSecretBlob(id: String): ByteArray? = withContext(Dispatchers.IO) {
+    override suspend fun getSecretBlob(id: String): ByteArray? = withContext(Dispatchers.IO) {
         val prefs = context.vaultDataStore.data.first()
         val encoded = prefs[stringPreferencesKey(BLOB_PREFIX + id)] ?: return@withContext null
         runCatching {
@@ -124,7 +124,7 @@ class ProfileVault(private val context: Context) {
         }.getOrNull()
     }
 
-    suspend fun deleteSecretBlob(id: String) = withContext(Dispatchers.IO) {
+    override suspend fun deleteSecretBlob(id: String): Unit = withContext(Dispatchers.IO) {
         context.vaultDataStore.edit { prefs ->
             prefs.remove(stringPreferencesKey(BLOB_PREFIX + id))
         }

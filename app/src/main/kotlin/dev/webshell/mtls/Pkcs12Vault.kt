@@ -1,7 +1,7 @@
 package dev.webshell.mtls
 
 import dev.webshell.config.MtlsSource
-import dev.webshell.config.ProfileVault
+import dev.webshell.config.VaultStore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -25,11 +25,11 @@ data class UnlockedClientIdentity(
  * Parses PKCS#12 (.p12 / .pfx) archives in memory, extracts display metadata,
  * and persists both bytes and passphrase exclusively inside Tink-encrypted DataStore.
  */
-class Pkcs12Vault(private val vault: ProfileVault) {
+class Pkcs12Vault(private val vault: VaultStore) : ClientCertStore {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    suspend fun importArchive(
+    override suspend fun importArchive(
         displayName: String,
         archiveBytes: ByteArray,
         password: String
@@ -54,7 +54,7 @@ class Pkcs12Vault(private val vault: ProfileVault) {
         )
     }
 
-    suspend fun unlockIdentity(source: MtlsSource.Pkcs12): UnlockedClientIdentity? {
+    override suspend fun unlockIdentity(source: MtlsSource.Pkcs12): UnlockedClientIdentity? {
         val raw = vault.getSecretBlob(source.vaultId) ?: return null
         return runCatching {
             val stored = json.decodeFromString(StoredPkcs12.serializer(), raw.decodeToString())
@@ -62,7 +62,7 @@ class Pkcs12Vault(private val vault: ProfileVault) {
         }.getOrNull()
     }
 
-    suspend fun deleteIdentity(source: MtlsSource.Pkcs12) {
+    override suspend fun deleteIdentity(source: MtlsSource.Pkcs12) {
         vault.deleteSecretBlob(source.vaultId)
     }
 

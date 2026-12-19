@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    jacoco
 }
 
 /**
@@ -250,5 +251,89 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.okhttp.tls)
     testImplementation(libs.kotlinx.coroutines.test)
 }
+
+jacoco {
+    toolVersion = "0.8.12"
+}
+
+val coverageIncludes = listOf(
+    "**/dev/webshell/config/AppConfig*.class",
+    "**/dev/webshell/config/IdentityConfig*.class",
+    "**/dev/webshell/config/ChromeConfig*.class",
+    "**/dev/webshell/config/DistributionConfig*.class",
+    "**/dev/webshell/config/EndpointConfig*.class",
+    "**/dev/webshell/config/HeadersConfig*.class",
+    "**/dev/webshell/config/MtlsConfig*.class",
+    "**/dev/webshell/config/FeaturesConfig*.class",
+    "**/dev/webshell/config/PerformanceConfig*.class",
+    "**/dev/webshell/config/CustomHeaderEntry*.class",
+    "**/dev/webshell/config/InstanceProfile*.class",
+    "**/dev/webshell/config/MtlsSource*.class",
+    "**/dev/webshell/config/VaultState*.class",
+    "**/dev/webshell/config/UrlValidator*.class",
+    "**/dev/webshell/mtls/Pkcs12Vault*.class",
+    "**/dev/webshell/mtls/UnlockedClientIdentity*.class",
+    "**/dev/webshell/network/TrustManagerHelper*.class",
+    "**/dev/webshell/network/ConnectionProbe*.class",
+    "**/dev/webshell/network/ProbeReport*.class",
+    "**/dev/webshell/network/ProbeStep*.class",
+    "**/dev/webshell/network/ProbeStatus*.class",
+    "**/dev/webshell/ui/ShellUiState*.class",
+    "**/dev/webshell/ui/ShellViewModel*.class"
+)
+
+val coverageExcludes = listOf(
+    "**/*\$\$serializer.class",
+    "**/*\$Companion.class",
+    "**/*\$Factory.class",
+    "**/R.class",
+    "**/R\$*.class",
+    "**/BuildConfig*.class"
+)
+
+val coverageClasses = fileTree(layout.buildDirectory.dir("tmp/kotlin-classes/defaultCompanionDebug")) {
+    include(coverageIncludes)
+    exclude(coverageExcludes)
+}
+
+val coverageExec = fileTree(layout.buildDirectory.dir("jacoco")) {
+    include("testDefaultCompanionDebugUnitTest.exec")
+}
+
+tasks.register<JacocoReport>("jacocoTestReport") {
+    dependsOn("testDefaultCompanionDebugUnitTest")
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+        csv.required.set(false)
+    }
+    sourceDirectories.setFrom(files("src/main/kotlin"))
+    classDirectories.setFrom(coverageClasses)
+    executionData.setFrom(coverageExec)
+}
+
+tasks.register<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
+    dependsOn("testDefaultCompanionDebugUnitTest")
+    sourceDirectories.setFrom(files("src/main/kotlin"))
+    classDirectories.setFrom(coverageClasses)
+    executionData.setFrom(coverageExec)
+    violationRules {
+        rule {
+            element = "BUNDLE"
+            limit {
+                counter = "LINE"
+                value = "COVEREDRATIO"
+                minimum = "0.85".toBigDecimal()
+            }
+            limit {
+                counter = "BRANCH"
+                value = "COVEREDRATIO"
+                minimum = "0.70".toBigDecimal()
+            }
+        }
+    }
+}
+

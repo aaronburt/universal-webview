@@ -43,14 +43,16 @@ data class ProbeReport(
  * Lightweight OkHttp diagnostic probe used strictly by Connect Instance / Diagnostics UI.
  * Never proxies WebView traffic (preserving POST bodies, cookies, redirects, and WebSockets).
  */
-class ConnectionProbe {
+class ConnectionProbe(
+    private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
+) {
 
     suspend fun runProbe(
         url: String,
         headers: List<CustomHeaderEntry>,
         clientIdentity: UnlockedClientIdentity?,
         customCaPem: ByteArray?
-    ): ProbeReport = withContext(Dispatchers.IO) {
+    ): ProbeReport = withContext(ioDispatcher) {
         val steps = mutableListOf<ProbeStep>()
 
         val trustManager = runCatching {

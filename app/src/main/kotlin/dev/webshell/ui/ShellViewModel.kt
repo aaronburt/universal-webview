@@ -8,10 +8,10 @@ import dev.webshell.config.CustomHeaderEntry
 import dev.webshell.config.FeaturePolicy
 import dev.webshell.config.InstanceProfile
 import dev.webshell.config.MtlsSource
-import dev.webshell.config.ProfileVault
 import dev.webshell.config.VaultState
-import dev.webshell.mtls.MtlsManager
-import dev.webshell.mtls.Pkcs12Vault
+import dev.webshell.config.VaultStore
+import dev.webshell.mtls.ClientCertStore
+import dev.webshell.mtls.IdentityResolver
 import dev.webshell.mtls.UnlockedClientIdentity
 import dev.webshell.network.ConnectionProbe
 import dev.webshell.network.ProbeReport
@@ -89,10 +89,11 @@ data class ShellUiState(
  */
 class ShellViewModel(
     val config: AppConfig,
-    private val vault: ProfileVault,
-    private val pkcs12Vault: Pkcs12Vault,
-    private val mtlsManager: MtlsManager,
-    private val connectionProbe: ConnectionProbe
+    private val vault: VaultStore,
+    private val pkcs12Vault: ClientCertStore,
+    private val mtlsManager: IdentityResolver,
+    private val connectionProbe: ConnectionProbe,
+    private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ShellUiState())
@@ -290,7 +291,7 @@ class ShellViewModel(
         val bytes = pendingPkcs12Bytes ?: return
         val name = _uiState.value.pendingPkcs12Name ?: "client-cert.p12"
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
+            val result = withContext(ioDispatcher) {
                 pkcs12Vault.importArchive(name, bytes, password)
             }
             result.onSuccess { pkcs12 ->
@@ -386,9 +387,9 @@ class ShellViewModel(
 
     class Factory(
         private val config: AppConfig,
-        private val vault: ProfileVault,
-        private val pkcs12Vault: Pkcs12Vault,
-        private val mtlsManager: MtlsManager,
+        private val vault: VaultStore,
+        private val pkcs12Vault: ClientCertStore,
+        private val mtlsManager: IdentityResolver,
         private val connectionProbe: ConnectionProbe
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
