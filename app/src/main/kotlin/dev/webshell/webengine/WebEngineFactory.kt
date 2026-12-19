@@ -2,6 +2,7 @@ package dev.webshell.webengine
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -38,6 +39,16 @@ object WebEngineFactory {
         webViewClient: ShellWebViewClient,
         chromeClient: ShellChromeClient
     ): WebView = WebView(context).apply {
+        // Give the WebView explicit layout params. Without them the view is
+        // measured as if it were wrap_content, and Android's WebView then gives
+        // the page a zero-height initial containing block: `height: 100%` and
+        // `100vh` resolve to 0 even though `window.innerHeight` is correct, so
+        // full-height web apps collapse (a bottom-pinned composer ends up at
+        // the top of the screen).
+        layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
         isVerticalScrollBarEnabled = true
         isHorizontalScrollBarEnabled = false
 
