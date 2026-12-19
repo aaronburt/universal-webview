@@ -1,0 +1,127 @@
+name: PR Build APKs
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  discover:
+    name: Discover App Flavors
+    runs-on: ubuntu-latest
+    outputs:
+      flavors: ${{ steps.scan.outputs.flavors }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scan apps/*/app-config.json
+        id: scan
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re
+
+          def slug_to_flavor(slug: str) -> str:
+              parts = [p for p in re.split(r"[-_]", slug) if p]
+              return "".join(
+                  p.lower() if i == 0 else p[0].upper() + p[1:]
+                  for i, p in enumerate(parts)
+              )
+
+          apps_dir = pathlib.Path("apps")
+          entries = []
+          for child in sorted(apps_dir.iterdir()):
+              if child.is_dir() and not child.name.startswith("_") and (child / "app-config.json").is_file():
+                  flavor = slug_to_flavor(child.name)
+                  task_prefix = flavor[0].upper() + flavor[1:]
+                  entries.append({
+                      "slug": child.name,
+                      "flavor": flavor,
+                      "taskPrefix": task_prefix,
+                  })
+
+          if not entries:
+              raise SystemExit("No app profiles found under apps/*/app-config.json")
+
+          matrix = json.dumps({"include": entries})
+          print(f"Discovered flavors: {matrix}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"flavors={matrix}\n")
+          PY
+
+  build:
+    name: Build ${{ matrix.flavor }}
+    needs: discover
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.discover.outputs.flavors) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build debug & R8 release APKs
+        run: |
+          ./gradlew \
+            "assemble${{ matrix.taskPrefix }}Debug" \
+            "assemble${{ matrix.taskPrefix }}Release"
+
+      - name: Verify 16 KB page-size alignment & generate checksums
+        id: package
+        run: |
+          set -euo pipefail
+          OUT_DIR="dist/${{ matrix.flavor }}"
+          mkdir -p "$OUT_DIR"
+
+          cp app/build/outputs/apk/${{ matrix.flavor }}/debug/*.apk "$OUT_DIR/"
+          cp app/build/outputs/apk/${{ matrix.flavor }}/release/*.apk "$OUT_DIR/"
+
+          ZIPALIGN="$(find "${ANDROID_HOME}/build-tools" -name zipalign -type f | sort -V | tail -n 1)"
+          if [ -z "$ZIPALIGN" ]; then
+            echo "zipalign not found under ${ANDROID_HOME}/build-tools" >&2
+            exit 1
+          fi
+
+          RELEASE_APK="$(find "$OUT_DIR" -name '*-release*.apk' | head -n 1)"
+          echo "Checking 16 KB alignment with $ZIPALIGN on $RELEASE_APK"
+          "$ZIPALIGN" -c -P 16 4 "$RELEASE_APK"
+
+          (
+            cd "$OUT_DIR"
+            sha256sum *.apk > "${{ matrix.flavor }}.sha256"
+          )
+
+          {
+            echo "### \`${{ matrix.flavor }}\` (\`apps/${{ matrix.slug }}\`)"
+            echo ""
+            echo "| Artifact | Size | SHA-256 |"
+            echo "| :--- | :--- | :--- |"
+            while read -r hash file; do
+              size="$(du -h "$OUT_DIR/$file" | cut -f1)"
+              echo "| \`$file\` | $size | \`$hash\` |"
+            done < "$OUT_DIR/${{ matrix.flavor }}.sha256"
+            echo ""
+            echo "- 16 KB page-size alignment (\`zipalign -c -P 16 4\`): **PASS**"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload PR APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-${{ github.event.pull_request.number || github.run_number }}-${{ matrix.flavor }}-apks
+          path: dist/${{ matrix.flavor }}/*
+          retention-days: 14
+          if-no-files-found: error

@@ -36,6 +36,3 @@ jobs:
 
       - name: Run Android Lint
         run: ./gradlew lintDefaultCompanionDebug
-
-      - name: Build debug APKs (both flavors)
-        run: ./gradlew assembleDefaultCompanionDebug assembleLockedSampleDebug

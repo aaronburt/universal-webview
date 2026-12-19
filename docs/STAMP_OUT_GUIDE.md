@@ -77,9 +77,9 @@ If `mtls.bundledCaFile` is set (e.g., `"ca-bundle.pem"`):
 - **Important current limitation (see [Section 6](#6-known-gotchas--current-wiring-gaps)):** Today `bundled_ca.pem` is copied into `res/raw/`, **not** yet referenced in the generated `network_security_config.xml` or loaded automatically by `ConnectionProbe`. If your app requires a bundled private root CA, wire `<certificates src="@raw/bundled_ca" />` inside `app/build.gradle.kts`'s `nscXml` generator and pass `resources.openRawResource(R.raw.bundled_ca)` into `ConnectionProbe`.
 
 ### Step 5 — Register the New Flavor in GitHub Actions Workflows
-`app/build.gradle.kts` auto-discovers new folders under `apps/`, **but CI workflows do NOT auto-discover them yet**. Update **both** files:
+`app/build.gradle.kts` and **`.github/workflows/pr-build.yml`** both auto-discover new folders under `apps/`, **but `ci.yml` and `release-apk.yml` do NOT auto-discover them yet**. Update both files:
 
-1. **`.github/workflows/ci.yml`** — add `test<TaskPrefix>DebugUnitTest` and `assemble<TaskPrefix>Debug`.
+1. **`.github/workflows/ci.yml`** — add `test<TaskPrefix>DebugUnitTest`.
 2. **`.github/workflows/release-apk.yml`** — add `<flavorName>` to `strategy.matrix.flavor`:
    ```yaml
    strategy:
