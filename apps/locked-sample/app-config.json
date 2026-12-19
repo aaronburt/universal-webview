@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "identity": {
+    "appId": "dev.webshell.locked",
+    "appName": "Fixed Endpoint",
+    "versionName": "1.0.0",
+    "versionCode": 1,
+    "primaryColor": "#059669",
+    "surfaceLight": "#FFFFFF",
+    "surfaceDark": "#0F172A",
+    "enableDynamicColor": false
+  },
+  "chrome": {
+    "enabled": false,
+    "showLogo": false,
+    "showAppName": false,
+    "showHost": false,
+    "showMtlsBadge": false,
+    "showReloadButton": false,
+    "showSettingsButton": false,
+    "showProgressBar": false,
+    "pullToRefresh": false,
+    "showFloatingGearWhenHidden": false
+  },
+  "distribution": {
+    "profile": "storeStrict",
+    "allowUserLanCleartext": false,
+    "allowUserCaImport": false,
+    "githubRepo": ""
+  },
+  "endpoint": {
+    "policy": "LOCKED_HIDDEN",
+    "defaultUrl": "https://example.com",
+    "multiInstancePolicy": "DISABLED",
+    "externalAuthHosts": []
+  },
+  "headers": {
+    "policy": "LOCKED_HIDDEN",
+    "defaults": [
+      {
+        "name": "X-App-Shell",
+        "value": "webshell-android",
+        "originRules": ["https://example.com"]
+      }
+    ],
+    "originScopedOnly": true
+  },
+  "mtls": {
+    "policy": "DISABLED",
+    "allowKeyChain": false,
+    "allowPkcs12Import": false,
+    "bundledCaFile": null
+  },
+  "features": {
+    "connectionProbe": false,
+    "biometricLockPolicy": "DISABLED",
+    "fileUpload": true,
+    "downloads": true,
+    "diagnosticsPolicy": "DISABLED",
+    "javaScriptEnabled": true,
+    "domStorageEnabled": true
+  },
+  "performance": {
+    "downloadFavicons": false,
+    "maxHttpCacheBytes": 52428800
+  }
+}
