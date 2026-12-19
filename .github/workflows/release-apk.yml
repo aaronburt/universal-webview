@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        flavor: [defaultCompanion, lockedSample]
+        flavor: [defaultCompanion, lockedSample, jammy]
     steps:
       - uses: actions/checkout@v4
 
