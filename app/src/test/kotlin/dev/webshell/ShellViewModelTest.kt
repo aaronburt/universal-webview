@@ -274,6 +274,84 @@ class ShellViewModelTest {
         }
     }
 
+    @Test
+    fun `covers remaining ShellUiState and ShellViewModel edge branches`() = runTest {
+        val defaultHeader = dev.webshell.config.CustomHeaderEntry("X-Def", "1", setOf("https://def.example.com"))
+        val customHeader = dev.webshell.config.CustomHeaderEntry("X-Custom", "2", setOf("https://def.example.com"))
+        val cfg = AppConfig(
+            endpoint = EndpointConfig(policy = FeaturePolicy.USER_EDITABLE, defaultUrl = "https://def.example.com"),
+            headers = dev.webshell.config.HeadersConfig(policy = FeaturePolicy.USER_EDITABLE, defaults = listOf(defaultHeader))
+        )
+        val (vm, vault) = createVm(
+            config = cfg,
+            initialVault = VaultState(activeInstanceId = "stale-id", instances = emptyList())
+        )
+        vm.initialize {}
+        advanceUntilIdle()
+        // Falls back to config_default when no saved instances exist
+        val fallbackInst = vm.uiState.value.resolveActiveInstance(cfg)!!
+        assertEquals(dev.webshell.ui.ShellUiState.DEFAULT_CONFIG_INSTANCE_ID, fallbackInst.id)
+        assertEquals("https://def.example.com", fallbackInst.baseUrl)
+        assertNull(fallbackInst.fallbackUrl)
+
+        // Second initialize() is idempotent
+        val nonceBefore = vm.uiState.value.navigationNonce
+        vm.initialize {}
+        advanceUntilIdle()
+        assertEquals(nonceBefore, vm.uiState.value.navigationNonce)
+
+        // USER_EDITABLE effectiveHeaders uses custom when present, defaults when empty
+        assertEquals(listOf(defaultHeader), vm.uiState.value.effectiveHeaders(cfg, fallbackInst.copy(customHeaders = emptyList())))
+        assertEquals(listOf(customHeader), vm.uiState.value.effectiveHeaders(cfg, fallbackInst.copy(customHeaders = listOf(customHeader))))
+
+        // Stale activeInstanceId falls back to first saved instance
+        val saved = InstanceProfile("real-1", "Real", "https://real.example.com/", fallbackUrl = "http://192.168.1.5:8080/")
+        vault.saveState(VaultState(activeInstanceId = "nonexistent", instances = listOf(saved)))
+        val withStale = dev.webshell.ui.ShellUiState(vault = vault.currentState())
+        assertEquals("real-1", withStale.resolveActiveInstance(cfg)?.id)
+        assertEquals("http://192.168.1.5:8080/", saved.fallbackUrl)
+
+        // closeSettings & requestReloadOrHome(clearError = false)
+        vm.openSettings()
+        vm.closeSettings()
+        assertFalse(vm.uiState.value.showSettings)
+        vm.onWebError(WebShellError.RendererGone)
+        vm.requestReloadOrHome(clearError = false)
+        assertEquals(WebShellError.RendererGone, vm.uiState.value.webError)
+
+        // No-op guards when inputs are null / empty
+        vm.onPkcs12FilePicked("missing.p12", null)
+        assertNotNull(vm.uiState.value.pendingPkcs12Error)
+        vm.onKeyChainAliasSelected(null)
+        vm.unlockAndSavePkcs12("pw")
+        advanceUntilIdle()
+
+        // Commit & revoke during onboarding keep vault unchanged
+        vm.openOnboardingForAdd()
+        val (p12Bytes, _) = sampleP12("abc")
+        vm.onPkcs12FilePicked("onb.p12", p12Bytes)
+        vm.unlockAndSavePkcs12("abc")
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.draftMtlsSource is MtlsSource.Pkcs12)
+        vm.revokeMtlsIdentity()
+        advanceUntilIdle()
+        assertEquals(MtlsSource.None, vm.uiState.value.draftMtlsSource)
+
+        // runProbe with pinned customCaVaultId
+        val caId = vault.putSecretBlob("not-a-ca".encodeToByteArray())
+        vm.openOnboardingForEdit(saved.copy(customCaVaultId = caId))
+        vm.runProbe("https://real.example.com/", emptyList())
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.probeReport!!.overallSuccess)
+
+        // No-active-instance guards for diagnostics & importCustomCa
+        val (emptyVm, _) = createVm(config = AppConfig(endpoint = EndpointConfig(policy = FeaturePolicy.USER_EDITABLE, defaultUrl = "")))
+        emptyVm.runDiagnosticsForActiveInstance()
+        emptyVm.importCustomCa("pem".encodeToByteArray())
+        advanceUntilIdle()
+        assertNull(emptyVm.uiState.value.probeReport)
+    }
+
     private class FakeIdentityResolver(
         private val identity: UnlockedClientIdentity? = null
     ) : IdentityResolver {
