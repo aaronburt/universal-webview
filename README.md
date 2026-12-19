@@ -29,3 +29,5 @@ A lightweight, reusable, config-driven Android shell built on **Android 16 (`tar
 2. Edit `apps/<your-slug>/app-config.json`.
 3. *(Optional)* Add custom adaptive/monochrome icons in `app/src/<camelCaseFlavor>/res/`.
 4. Run `./gradlew assemble<CamelCaseFlavor>Release`.
+
+For the full schema reference, icon safe-zone rules, CI registration steps, known wiring gaps, and a copy-paste AI agent prompt, see [docs/STAMP_OUT_GUIDE.md](docs/STAMP_OUT_GUIDE.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
